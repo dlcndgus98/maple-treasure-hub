@@ -83,13 +83,63 @@ function buildDeterministicDemo(name) {
   };
 }
 
+const NEXON_BASE = 'https://open.api.nexon.com/maplestory/v1';
+
 function isStaticGithubPages() {
   return typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
 }
 
+async function fetchDirectFromNexon(name, apiKey) {
+  const nexonGet = async (path) => {
+    const res = await fetch(`${NEXON_BASE}${path}`, {
+      headers: { 'x-nxopen-api-key': apiKey },
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  };
+
+  const idRes = await nexonGet(`/id?character_name=${encodeURIComponent(name)}`);
+  if (!idRes.ok || !idRes.data.ocid) {
+    const msg = idRes.status === 400
+      ? `'${name}' 캐릭터를 찾을 수 없습니다. (닉네임 오타 또는 최근 접속 기록 없음)`
+      : '넥슨 API 키가 유효하지 않거나 요청 한도를 초과했습니다.';
+    throw new Error(msg);
+  }
+
+  const ocid = idRes.data.ocid;
+  const [basicRes, statRes, unionRes] = await Promise.all([
+    nexonGet(`/character/basic?ocid=${encodeURIComponent(ocid)}`),
+    nexonGet(`/character/stat?ocid=${encodeURIComponent(ocid)}`),
+    nexonGet(`/user/union?ocid=${encodeURIComponent(ocid)}`),
+  ]);
+
+  const basic = basicRes.data || {};
+  const finalStats = (statRes.data && statRes.data.final_stat) || [];
+  const cpObj = finalStats.find((s) => s.stat_name === '전투력');
+  const unionLevel = (unionRes.data && unionRes.data.union_level) || 0;
+
+  return {
+    mode: 'live',
+    character: {
+      ocid,
+      name: basic.character_name || name,
+      world: basic.world_name || '',
+      job: basic.character_class || '',
+      level: Number(basic.character_level) || 0,
+      guild: basic.character_guild_name || '',
+      combatPower: cpObj ? Number(cpObj.stat_value) : 0,
+      unionLevel: Number(unionLevel) || 0,
+      exp: Number(basic.character_exp) || 0,
+      expRate: Number(basic.character_exp_rate) || 0,
+      image: basic.character_image || '',
+      isDemo: false,
+    },
+  };
+}
+
 /**
- * 서버 프록시(/api/nexon)를 통해 넥슨 Open API 조회.
- * API 키가 미설정이거나 정적 데모 호스팅(GitHub Pages)에서는 자동으로 데모 데이터를 반환합니다.
+ * 서버 프록시(/api/nexon) 또는 브라우저 설정 API 키로 넥슨 Open API 조회.
+ * API 키가 미설정이면 데모 데이터를 반환합니다.
  */
 export async function fetchMapleCharacter(characterName, localApiKey = '') {
   const trimmed = characterName.trim();
@@ -97,10 +147,17 @@ export async function fetchMapleCharacter(characterName, localApiKey = '') {
     throw new Error('캐릭터 닉네임을 입력해 주세요.');
   }
 
+  const cleanKey = (localApiKey || '').trim();
+
+  // GitHub Pages 정적 환경에서 사용자가 설정에 API 키를 직접 입력한 경우 넥슨 공식 CORS API 직접 호출
+  if (isStaticGithubPages() && cleanKey) {
+    return fetchDirectFromNexon(trimmed, cleanKey);
+  }
+
   if (!isStaticGithubPages()) {
     const headers = {};
-    if (localApiKey && localApiKey.trim()) {
-      headers['x-local-nexon-key'] = localApiKey.trim();
+    if (cleanKey) {
+      headers['x-local-nexon-key'] = cleanKey;
     }
 
     try {
@@ -136,8 +193,8 @@ export async function fetchMapleCharacter(characterName, localApiKey = '') {
 }
 
 export async function checkApiServerMode(localApiKey = '') {
-  if (isStaticGithubPages()) return 'demo';
   if (localApiKey && localApiKey.trim()) return 'live';
+  if (isStaticGithubPages()) return 'demo';
   try {
     const res = await fetch('/api/nexon?action=status');
     if (res.ok) {

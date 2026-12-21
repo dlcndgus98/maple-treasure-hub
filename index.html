@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>메이플 트레져 트래커 | 트레져 헌터 출현 횟수·기록·자동인식 (넥슨 API 연동)</title>
+  <meta name="description" content="메이플스토리 트레져 헌터 일일 10회(썬데이 15회) 출현 횟수와 골드·다이아 상자 출현 기록을 자동으로 카운트하세요. 넥슨 Open API 캐릭터 연동, 230레벨 다이아 조건 확인, 브라우저 화면 자동 인식(OCR) 및 항상 위 미니 창 지원." />
+  <meta name="keywords" content="메이플스토리, 트레져 헌터, 트레져 박스, 골드 트레져, 다이아 트레져, 에스페시아, 폴로, 프리토, 메이플 사냥 측정기, 넥슨 API" />
+  <meta property="og:title" content="메이플 트레져 트래커 | 트레져 헌터 실시간 카운터 & 출현 기록" />
+  <meta property="og:description" content="오늘 트레져 헌터 몇 번 나왔는지 헷갈릴 때! 넥슨 API 캐릭터 연동 + 브라우저 화면 자동 인식(OCR) 트래커." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M14 3L24 9.5L20 23H8L4 9.5L14 3Z' fill='%23F97316' stroke='%23FDE68A' stroke-width='1.5'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 상단 네비게이션 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+            <path d="M14 3L24 9.5L20 23H8L4 9.5L14 3Z" fill="url(#gemGrad)" stroke="#FDE68A" stroke-width="1.5"/>
+            <path d="M14 3L17.5 11L14 23L10.5 11L14 3Z" fill="rgba(255,255,255,0.22)"/>
+            <defs>
+              <linearGradient id="gemGrad" x1="4" y1="3" x2="24" y2="23" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#FBBF24"/>
+                <stop offset="0.55" stop-color="#F97316"/>
+                <stop offset="1" stop-color="#38BDF8"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-title">메이플 트레져 트래커</span>
+          <span class="brand-badge" id="apiModeBadge">데모 모드</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="reset-pill" title="트레져 헌터 일일 횟수는 매일 00:00(KST)에 초기화됩니다">
+          <span class="dot-live"></span>
+          <span>초기화까지</span>
+          <strong id="midnightCountdown" class="mono">--:--:--</strong>
+        </div>
+        <button id="pipBtn" class="btn btn-secondary btn-sm" title="게임 화면 옆에 항상 띄워두는 미니 창">
+          미니 창 띄우기
+        </button>
+        <button id="openSettingsBtn" class="btn btn-ghost btn-sm" title="API 키 및 감지 키워드 설정">
+          설정
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 상단 배너 광고 슬롯 (애드센스 / 카카오 애드핏 삽입 영역) -->
+    <aside class="ad-slot ad-slot-top" aria-label="광고 영역" data-ad-slot="top-banner">
+      <div class="ad-placeholder">
+        <span class="ad-label">AD</span>
+        <span class="ad-desc">Google AdSense / 카카오 애드핏 상단 반응형 배너 (728×90) 삽입 위치</span>
+      </div>
+    </aside>
+
+    <!-- 캐릭터 연동 & 다캐릭 선택 바 -->
+    <section class="panel character-bar" aria-label="캐릭터 조회 및 선택">
+      <div class="char-search-row">
+        <form id="charSearchForm" class="char-search-form">
+          <label for="charNameInput" class="sr-only">메이플스토리 캐릭터 닉네임</label>
+          <input
+            type="text"
+            id="charNameInput"
+            placeholder="캐릭터 닉네임 입력 (예: 아델본캐, 비숍부캐)"
+            autocomplete="off"
+            maxlength="24"
+          />
+          <button type="submit" class="btn btn-primary" id="charSearchBtn">캐릭터 추가</button>
+        </form>
+        <div class="char-tabs" id="charTabs" role="tablist" aria-label="등록된 캐릭터 목록"></div>
+      </div>
+
+      <div class="char-profile" id="charProfile">
+        <!-- JS로 렌더링 -->
+      </div>
+    </section>
+
+    <!-- 메인 2컬럼 워크스페이스 -->
+    <div class="workspace-grid">
+      <!-- 왼쪽 메인 컬럼: 카운터 + 자동인식 + 타임라인 -->
+      <div class="main-col">
+        <!-- 오늘의 트레져 헌터 현황 카드 -->
+        <section class="panel tracker-card" aria-label="오늘의 트레져 헌터 카운터">
+          <div class="card-header">
+            <div>
+              <h1 class="card-title">오늘의 트레져 헌터</h1>
+              <p class="card-sub" id="todayDateLabel">2026년 12월 21일 (KST 기준)</p>
+            </div>
+            <label class="sunday-toggle" title="썬데이 메이플 이벤트로 일일 최대 15회일 때 켜세요">
+              <input type="checkbox" id="sundayModeToggle" />
+              <span class="toggle-track"></span>
+              <span class="toggle-text">썬데이 15회</span>
+            </label>
+          </div>
+
+          <!-- 핵심 카운트 & 세그먼트 바 -->
+          <div class="count-hero">
+            <div class="count-main">
+              <div class="count-fraction mono">
+                <span id="todayTotalCount">0</span>
+                <span class="count-slash">/</span>
+                <span id="todayMaxCount">10</span>
+              </div>
+              <div class="count-meta">
+                <span id="remainingBadge" class="badge badge-info">남은 횟수 10회</span>
+                <span id="diamondStatusBadge" class="badge badge-diamond">다이아 출현 가능 (Lv.230+)</span>
+              </div>
+            </div>
+
+            <div class="count-split">
+              <div class="split-box split-gold">
+                <span class="split-label">골드 (폴로·프리토)</span>
+                <strong id="todayGoldCount" class="mono">0</strong>
+              </div>
+              <div class="split-box split-diamond">
+                <span class="split-label">다이아 (에스페시아)</span>
+                <strong id="todayDiamondCount" class="mono">0</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- 10칸 / 15칸 시각적 슬롯 바 -->
+          <div class="slot-bar" id="slotBar" aria-label="출현 순서 슬롯"></div>
+
+          <!-- 오늘 먹은 경험치 & 총 % 상승 요약 바 -->
+          <div class="exp-summary-card" aria-label="획득 경험치 및 경험치 상승률">
+            <div class="exp-summary-top">
+              <div class="exp-metric">
+                <span class="exp-metric-label">오늘 먹은 경험치</span>
+                <strong id="todayExpTotal" class="exp-metric-val mono">+0</strong>
+              </div>
+              <div class="exp-metric exp-metric-pct">
+                <span class="exp-metric-label">총 경험치 상승</span>
+                <strong id="todayExpPercent" class="exp-metric-val mono text-exp">+0.00%</strong>
+              </div>
+              <div class="exp-metric exp-metric-req">
+                <span class="exp-metric-label" id="expLevelNote">Lv.282 필요 경험치 기준</span>
+                <strong id="todayExpAfter" class="exp-metric-sub mono">42.15% → 42.15%</strong>
+              </div>
+            </div>
+            <div class="exp-progress-track" title="기존 경험치(회색) + 오늘 트레져로 오른 경험치(초록)">
+              <div class="exp-bar-base" id="expBarBase" style="width: 0%"></div>
+              <div class="exp-bar-gain" id="expBarGain" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- 사냥터 빠른 태그 + 몹 기본 경험치 -->
+          <div class="map-selector">
+            <span class="map-label">사냥터</span>
+            <div class="map-chips" id="mapChips">
+              <button type="button" class="chip" data-map="아르카나">아르카나</button>
+              <button type="button" class="chip" data-map="리멘">리멘</button>
+              <button type="button" class="chip" data-map="세르니움">세르니움</button>
+              <button type="button" class="chip" data-map="아르크스">아르크스</button>
+              <button type="button" class="chip" data-map="오디움">오디움</button>
+              <button type="button" class="chip active" data-map="도원경">도원경</button>
+              <button type="button" class="chip" data-map="아르테리아">아르테리아</button>
+              <button type="button" class="chip" data-map="카르시온">카르시온</button>
+              <button type="button" class="chip" data-map="탈라하트">탈라하트</button>
+            </div>
+            <label class="mob-exp-field" title="사냥터 몬스터 1마리 기본 경험치 (트레져 보석은 도핑 미적용으로 몹 기본 경험치 × 배수로 계산됩니다)">
+              <span>몹 기본 경험치</span>
+              <input type="number" id="baseMobExpInput" class="mob-exp-input mono" min="1" step="1" value="3250000" />
+            </label>
+          </div>
+
+          <!-- 원클릭 등급별 기록 액션 버튼 -->
+          <div class="grade-action-grid">
+            <div class="grade-group grade-group-gold">
+              <div class="grade-group-head">
+                <span class="btn-t-icon">🏆</span>
+                <div>
+                  <strong>골드 상자 · 폴로 / 프리토</strong>
+                  <small>몹 3,000 ~ 24,000마리 경험치</small>
+                </div>
+              </div>
+              <div class="grade-btns">
+                <button type="button" class="btn-grade grade-rare" data-box="gold" data-grade="rare">레어 <small>3천배</small><kbd>1</kbd></button>
+                <button type="button" class="btn-grade grade-epic" data-box="gold" data-grade="epic">에픽 <small>6천배</small><kbd>2</kbd></button>
+                <button type="button" class="btn-grade grade-unique" data-box="gold" data-grade="unique">유니크 <small>1.2만배</small><kbd>3</kbd></button>
+                <button type="button" class="btn-grade grade-legendary" data-box="gold" data-grade="legendary">레전드리 <small>2.4만배</small><kbd>4</kbd></button>
+              </div>
+            </div>
+
+            <div class="grade-group grade-group-diamond">
+              <div class="grade-group-head">
+                <span class="btn-t-icon">💎</span>
+                <div>
+                  <strong>다이아 상자 · 에스페시아</strong>
+                  <small>몹 3만 ~ 24만마리 경험치 (Lv.230+)</small>
+                </div>
+              </div>
+              <div class="grade-btns">
+                <button type="button" class="btn-grade grade-rare" data-box="diamond" data-grade="rare">레어 <small>3만배</small><kbd>Q</kbd></button>
+                <button type="button" class="btn-grade grade-epic" data-box="diamond" data-grade="epic">에픽 <small>6만배</small><kbd>W</kbd></button>
+                <button type="button" class="btn-grade grade-unique" data-box="diamond" data-grade="unique">유니크 <small>12만배</small><kbd>E</kbd></button>
+                <button type="button" class="btn-grade grade-legendary" data-box="diamond" data-grade="legendary">레전드리 <small>24만배</small><kbd>R</kbd></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="action-footer">
+            <button type="button" id="undoBtn" class="btn btn-ghost btn-sm">마지막 기록 취소 <kbd>Z</kbd></button>
+            <button type="button" id="resetTodayBtn" class="btn btn-ghost btn-sm text-danger">오늘 기록 초기화</button>
+          </div>
+        </section>
+
+        <!-- 화면 자동 인식 (OCR) 패널 -->
+        <section class="panel ocr-card" aria-label="브라우저 화면 자동 인식">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">화면 자동 인식 (채팅창 OCR)</h2>
+              <p class="card-sub">메이플 창을 연결하고 채팅창 영역을 드래그하면 출현 시 자동으로 +1 카운트됩니다. (로컬 브라우저 처리 · 게임 메모리 미접근)</p>
+            </div>
+            <span id="ocrStatusPill" class="status-pill status-idle">대기 중</span>
+          </div>
+
+          <div class="ocr-controls">
+            <button type="button" id="startCaptureBtn" class="btn btn-primary">메이플 창 연결 (자동 인식)</button>
+            <button type="button" id="stopCaptureBtn" class="btn btn-danger hidden">인식 중지</button>
+            <button type="button" id="resetRoiBtn" class="btn btn-secondary hidden">영역 다시 지정</button>
+            <button type="button" id="realOcrTestBtn" class="btn btn-secondary" title="메이플 채팅창 형태의 이미지를 실제로 렌더링해 Tesseract.js 한국어 OCR이 글자를 읽는지 검증합니다">
+              실제 OCR 이미지 테스트
+            </button>
+            <label class="btn btn-secondary btn-file" title="실제 메이플 채팅창 스크린샷을 올려서 OCR 인식률을 바로 확인하세요">
+              스샷 파일로 테스트
+              <input type="file" id="ocrImageFileInput" accept="image/*" hidden />
+            </label>
+          </div>
+
+          <div class="ocr-paste-hint">
+            <span>팁: 메이플 채팅창을 <code>Win + Shift + S</code>로 캡처한 뒤 이 페이지에서 바로 <code>Ctrl + V</code> 붙여넣기하면 실제 OCR 인식 결과를 즉시 확인할 수 있습니다.</span>
+          </div>
+
+          <!-- 화면 미리보기 및 ROI 드래그 영역 -->
+          <div id="ocrPreviewWrap" class="ocr-preview-wrap hidden">
+            <div class="ocr-preview-bar">
+              <span>마우스로 <strong>채팅창 영역</strong>을 드래그해 지정하세요 (자동 저장됨)</span>
+              <span id="ocrCooldownInfo" class="mono">스캔 간격: 2.0초</span>
+            </div>
+            <div class="canvas-stage" id="canvasStage">
+              <video id="captureVideo" autoplay muted playsinline></video>
+              <canvas id="roiOverlayCanvas"></canvas>
+            </div>
+          </div>
+
+          <!-- OCR 전처리 & 실제 인식 결과 확인 패널 (테스트/실시간 공용) -->
+          <div id="ocrDebugWrap" class="ocr-debug-wrap hidden">
+            <div class="ocr-tune-bar">
+              <label class="tune-label">
+                글자 대비 기준값: <strong id="ocrThresholdVal" class="mono">135</strong>
+                <input type="range" id="ocrThresholdRange" min="70" max="210" step="5" value="135" />
+              </label>
+              <span id="ocrMatchBadge" class="badge badge-info">대기 중</span>
+            </div>
+            <div class="ocr-debug-row">
+              <div class="ocr-crop-box">
+                <span class="debug-label">OCR 입력 이미지 (전처리 결과 · 흰 배경에 검은 글자가 선명할수록 정확)</span>
+                <canvas id="ocrPreprocessCanvas" width="480" height="110"></canvas>
+              </div>
+              <div class="ocr-log-box">
+                <span class="debug-label">Tesseract.js 실제 인식 텍스트</span>
+                <pre id="ocrLastText" class="ocr-last-text">스캔 대기 중...</pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 출현 기록 타임라인 & 일별 히스토리 -->
+        <section class="panel history-card" aria-label="출현 기록 및 통계">
+          <div class="card-header">
+            <div class="sub-tabs" role="tablist">
+              <button type="button" class="sub-tab active" data-view="todayLog">오늘 출현 기록</button>
+              <button type="button" class="sub-tab" data-view="dailyHistory">날짜별 누적 기록</button>
+            </div>
+            <button type="button" id="exportCsvBtn" class="btn btn-ghost btn-sm">CSV 내보내기</button>
+          </div>
+
+          <div id="todayLogView" class="log-view">
+            <ul id="eventTimeline" class="timeline"></ul>
+          </div>
+
+          <div id="dailyHistoryView" class="log-view hidden">
+            <div id="dailyBarChart" class="daily-chart"></div>
+            <div class="table-wrap">
+              <table class="history-table">
+                <thead>
+                  <tr>
+                    <th>날짜</th>
+                    <th>총 출현</th>
+                    <th>골드 / 다이아</th>
+                    <th>획득 경험치</th>
+                    <th>경험치 상승</th>
+                  </tr>
+                </thead>
+                <tbody id="dailyHistoryTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 오른쪽 사이드 컬럼: 통계 + 사냥 타이머 + 사이드 광고 -->
+      <aside class="side-col">
+        <!-- 사냥 통계 요약 -->
+        <section class="panel stats-card" aria-label="출현 통계">
+          <h2 class="card-title">출현 · 경험치 분석</h2>
+          <div class="stats-grid">
+            <div class="stat-item">
+              <span class="stat-label">누적 획득 경험치</span>
+              <strong id="statAllExp" class="stat-value mono text-exp">0</strong>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">누적 경험치 상승</span>
+              <strong id="statAllPercent" class="stat-value mono text-gold">+0.00%</strong>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">평균 출현 간격</span>
+              <strong id="statAvgInterval" class="stat-value mono">-</strong>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">마지막 출현 후 경과</span>
+              <strong id="statSinceLast" class="stat-value mono">-</strong>
+            </div>
+          </div>
+
+          <div class="grade-breakdown" id="gradeBreakdown">
+            <!-- JS로 레어/에픽/유니크/레전드리 분포 렌더링 -->
+          </div>
+        </section>
+
+        <!-- 사냥(재획) 타이머 -->
+        <section class="panel timer-card" aria-label="재획 사냥 타이머">
+          <div class="card-header compact">
+            <h2 class="card-title">재획 · 사냥 타이머</h2>
+            <div class="timer-presets">
+              <button type="button" class="preset-btn active" data-minutes="120">1재획 (2h)</button>
+              <button type="button" class="preset-btn" data-minutes="30">30분</button>
+              <button type="button" class="preset-btn" data-minutes="0">자유</button>
+            </div>
+          </div>
+          <div class="timer-display mono" id="grindTimerDisplay">02:00:00</div>
+          <div class="timer-controls">
+            <button type="button" id="timerStartBtn" class="btn btn-primary btn-sm">시작</button>
+            <button type="button" id="timerPauseBtn" class="btn btn-secondary btn-sm hidden">일시정지</button>
+            <button type="button" id="timerResetBtn" class="btn btn-ghost btn-sm">리셋</button>
+          </div>
+        </section>
+
+        <!-- 사이드바 광고 슬롯 (애드센스 / 애드핏) -->
+        <div class="ad-slot ad-slot-side" aria-label="사이드 광고 영역" data-ad-slot="sidebar-rect">
+          <div class="ad-placeholder">
+            <span class="ad-label">AD</span>
+            <span class="ad-desc">사이드바 사각형 광고 (300×250)<br />사냥 중 높은 노출 유지</span>
+          </div>
+        </div>
+
+        <!-- 단축키 & 사용 팁 -->
+        <section class="panel tips-card">
+          <h2 class="card-title">빠른 사용 팁</h2>
+          <ul class="tips-list">
+            <li>골드: <kbd>1</kbd>레어 <kbd>2</kbd>에픽 <kbd>3</kbd>유니크 <kbd>4</kbd>레전드리</li>
+            <li>다이아: <kbd>Q</kbd>레어 <kbd>W</kbd>에픽 <kbd>E</kbd>유니크 <kbd>R</kbd>레전드리 · <kbd>Z</kbd> 취소</li>
+            <li>기록된 항목의 <strong>등급 뱃지를 클릭</strong>하면 레어→에픽→유니크→레전드리로 바로 수정할 수 있습니다.</li>
+            <li>크롬/엣지에서 <strong>미니 창 띄우기</strong>를 누르면 게임 위에 작은 카운터를 고정할 수 있습니다.</li>
+          </ul>
+        </section>
+      </aside>
+    </div>
+
+    <!-- SEO & 애드센스 승인용 트레져 헌터 완벽 가이드 -->
+    <section class="panel guide-section" aria-label="트레져 헌터 가이드 및 자주 묻는 질문">
+      <h2 class="guide-heading">메이플스토리 트레져 헌터 완벽 가이드 (출현 조건 · 횟수 · 팁)</h2>
+      <div class="guide-grid">
+        <article class="guide-item">
+          <h3>1. 일일 최대 출현 횟수 및 초기화</h3>
+          <p>
+            트레져 헌터는 <strong>캐릭터당 하루 최대 10회</strong>까지 출현하며, 계정 공유가 아닌 캐릭터별 개별 적용됩니다.
+            매일 <strong>오전 0시(자정, KST)</strong>에 횟수가 초기화되며, 썬데이 메이플 등 특별 이벤트 기간에는 최대 <strong>15회</strong>까지 확장될 수 있습니다.
+          </p>
+        </article>
+        <article class="guide-item">
+          <h3>2. 골드 vs 다이아 &amp; 등급 (레어~레전드리)</h3>
+          <p>
+            <strong>골드 상자(폴로·프리토)</strong>와 10배 경험치의 <strong>다이아 상자(에스페시아, 230+ 필드)</strong>는 모두 타격 시 확률로 등급이 올라갑니다.
+            <strong>레어(×1) → 에픽(×2, 140+) → 유니크(×4, 170+) → 레전드리(×8, 200+)</strong>로 등급당 경험치가 2배씩 증가하며,
+            <strong>다이아 레전드리</strong>는 골드 레어의 무려 <strong>80배</strong> 경험치를 제공합니다.
+          </p>
+        </article>
+        <article class="guide-item">
+          <h3>3. 트레져 박스 출현 필수 조건</h3>
+          <p>
+            ① <strong>개인화 필드</strong>에서 사냥 중일 것, ② 내 캐릭터 기준 <strong>레벨 범위 몬스터(±20레벨)</strong>를 처치할 것,
+            ③ 해당 캐릭터의 당일 트레져 발견 잔여 횟수가 남아 있을 것. 세 조건을 모두 충족해야 일정 확률로 필드에 상자가 등장합니다.
+          </p>
+        </article>
+        <article class="guide-item">
+          <h3>4. 화면 자동 인식(OCR)은 안전한가요?</h3>
+          <p>
+            본 사이트의 화면 자동 인식 기능은 디스코드 화면 공유·OBS 녹화와 동일한 브라우저 표준 화면 캡처 API(<code>getDisplayMedia</code>)만 사용합니다.
+            게임 클라이언트 메모리나 패킷에 전혀 접근하지 않으며, 모든 OCR 처리는 서버로 전송되지 않고 <strong>사용자 PC 브라우저 내부에서만 실행</strong>됩니다.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 하단 광고 슬롯 -->
+    <aside class="ad-slot ad-slot-bottom" aria-label="하단 광고 영역" data-ad-slot="bottom-banner">
+      <div class="ad-placeholder">
+        <span class="ad-label">AD</span>
+        <span class="ad-desc">하단 반응형 광고 슬롯 (애드센스 / 카카오 애드핏)</span>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <p>Data based on NEXON Open API. MapleStory is a trademark of NEXON Korea Corporation.</p>
+      <div class="footer-links">
+        <button type="button" id="openPrivacyBtn" class="link-btn">개인정보처리방침</button>
+        <button type="button" id="openTermsBtn" class="link-btn">면책 안내</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- 설정 모달 -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-backdrop" data-close-modal="settingsModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle">설정 (넥슨 API · OCR 감지)</h2>
+        <button type="button" class="modal-close" data-close-modal="settingsModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="nexonApiKeyInput">넥슨 Open API 키 (선택 사항 · 로컬 테스트용)</label>
+          <input type="password" id="nexonApiKeyInput" placeholder="비워두면 서버 프록시 또는 데모 모드로 동작합니다" />
+          <p class="form-help">
+            운영 배포(Cloudflare Pages / Vercel) 시에는 서버 환경변수 <code>NEXON_API_KEY</code>에 등록하세요.
+            발급처: <a href="https://openapi.nexon.com" target="_blank" rel="noopener">openapi.nexon.com</a>
+          </p>
+        </div>
+
+        <div class="form-group">
+          <label for="goldKeywordsInput">골드 상자 감지 키워드 (쉼표로 구분)</label>
+          <input type="text" id="goldKeywordsInput" />
+        </div>
+
+        <div class="form-group">
+          <label for="diamondKeywordsInput">다이아 상자 감지 키워드 (쉼표로 구분)</label>
+          <input type="text" id="diamondKeywordsInput" />
+        </div>
+
+        <div class="form-group">
+          <label for="cooldownSecInput">중복 카운트 방지 쿨다운 (초)</label>
+          <input type="number" id="cooldownSecInput" min="5" max="300" step="5" />
+          <p class="form-help">같은 메시지가 채팅창에 남아 있어도 설정한 시간 내에는 다시 카운트하지 않습니다.</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="resetSettingsBtn" class="btn btn-ghost btn-sm">기본값 복원</button>
+        <button type="button" id="saveSettingsBtn" class="btn btn-primary">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 개인정보처리방침 모달 (애드센스 승인 필수 페이지) -->
+  <div id="privacyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="privacyModalTitle">
+    <div class="modal-backdrop" data-close-modal="privacyModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="privacyModalTitle">개인정보처리방침 및 면책 안내</h2>
+        <button type="button" class="modal-close" data-close-modal="privacyModal">&times;</button>
+      </div>
+      <div class="modal-body policy-text">
+        <h3>1. 데이터 저장 및 처리</h3>
+        <p>사용자가 기록한 트레져 헌터 출현 기록, 캐릭터 목록, 화면 영역 설정은 사용자의 브라우저(localStorage)에만 저장되며 외부 서버로 전송되지 않습니다.</p>
+        <h3>2. 화면 캡처 및 OCR 처리</h3>
+        <p>화면 자동 인식 기능 사용 시 캡처된 화면 프레임은 브라우저 메모리 내에서만 텍스트 인식을 위해 일시 처리되며, 어떠한 이미지나 영상도 외부로 저장·전송되지 않습니다.</p>
+        <h3>3. 외부 API 및 광고</h3>
+        <p>캐릭터 조회 기능은 NEXON Open API를 활용합니다. 본 사이트는 서비스 운영을 위해 Google AdSense 또는 카카오 애드핏 등의 제3자 광고 서비스를 게재할 수 있으며, 광고 사업자는 쿠키를 사용해 맞춤형 광고를 제공할 수 있습니다.</p>
+        <h3>4. 면책 조항</h3>
+        <p>본 사이트는 넥슨코리아의 공식 서비스가 아닌 팬 제작 유틸리티입니다. 게임 패치에 따라 일부 수치나 문구가 달라질 수 있습니다.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-modal="privacyModal">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -262,6 +262,26 @@ function getMaxDailyCount() {
   return state.sundayMode ? 15 : 10;
 }
 
+function getPriorCount(ocid = getActiveChar().ocid, dateKey = currentDateKey) {
+  if (!state.priorCounts) state.priorCounts = {};
+  if (!state.priorCounts[ocid]) state.priorCounts[ocid] = {};
+  return Math.max(0, Number(state.priorCounts[ocid][dateKey]) || 0);
+}
+
+function setPriorCount(val, ocid = getActiveChar().ocid, dateKey = currentDateKey) {
+  if (!state.priorCounts) state.priorCounts = {};
+  if (!state.priorCounts[ocid]) state.priorCounts[ocid] = {};
+  const maxCap = getMaxDailyCount();
+  const clamped = Math.max(0, Math.min(maxCap, Math.floor(Number(val) || 0)));
+  state.priorCounts[ocid][dateKey] = clamped;
+  saveState();
+  renderAll();
+}
+
+function getTodayTotalCount(ocid = getActiveChar().ocid) {
+  return getPriorCount(ocid) + getTodayEvents(ocid).length;
+}
+
 // 토스트 알림
 function showToast(message, variant = '') {
   const container = document.getElementById('toastContainer');
@@ -309,9 +329,10 @@ function addTreasureEvent(type, grade = 'rare', source = 'manual', explicitExp =
   const reqExp = getRequiredExpForLevel(ch.level, ch);
   const label = type === 'diamond' ? '💎 다이아(에스페시아)' : '🏆 골드(폴로·프리토)';
   const tag = source === 'auto' ? '[자동 감지] ' : '';
-  const remain = Math.max(0, maxCap - list.length);
+  const totalNow = getTodayTotalCount(ch.ocid);
+  const remain = Math.max(0, maxCap - totalNow);
   showToast(
-    `${tag}${label} [${gInfo.label}] +${formatKoreanExp(gainedExp)} (+${formatExpPercent(gainedExp, reqExp)}) · 남은 ${remain}회`,
+    `${tag}${label} [${gInfo.label}] +${formatKoreanExp(gainedExp)} (+${formatExpPercent(gainedExp, reqExp)}) · ${totalNow}/${maxCap} (남은 ${remain}회)`,
     type
   );
 }
@@ -376,16 +397,20 @@ function deleteEventById(id) {
 }
 
 function resetTodayEvents() {
-  const list = getTodayEvents();
-  if (!list.length) {
+  const ch = getActiveChar();
+  const list = getTodayEvents(ch.ocid);
+  const prior = getPriorCount(ch.ocid);
+  if (!list.length && prior === 0) {
     showToast('이미 오늘 기록이 비어 있습니다.');
     return;
   }
-  const ch = getActiveChar();
-  if (!window.confirm(`${ch.name} 캐릭터의 오늘(${currentDateKey}) 트레져 기록 ${list.length}건을 모두 초기화할까요?`)) {
+  if (!window.confirm(`${ch.name} 캐릭터의 오늘(${currentDateKey}) 트레져 기록(총 ${list.length + prior}회)을 모두 초기화할까요?`)) {
     return;
   }
   state.records[ch.ocid][currentDateKey] = [];
+  if (state.priorCounts && state.priorCounts[ch.ocid]) {
+    state.priorCounts[ch.ocid][currentDateKey] = 0;
+  }
   saveState();
   renderAll();
   showToast('오늘 기록을 초기화했습니다.');
@@ -400,7 +425,7 @@ function renderCharacterArea() {
 
   tabsEl.innerHTML = '';
   state.characters.forEach((ch) => {
-    const todayCnt = getTodayEvents(ch.ocid).length;
+    const todayCnt = getTodayTotalCount(ch.ocid);
     const tab = document.createElement('div');
     tab.className = `char-tab ${ch.ocid === active.ocid ? 'active' : ''}`;
     tab.setAttribute('role', 'tab');
@@ -480,13 +505,15 @@ function renderCharacterArea() {
 function renderTrackerCard() {
   const ch = getActiveChar();
   const list = getTodayEvents(ch.ocid);
+  const prior = getPriorCount(ch.ocid);
   const maxCap = getMaxDailyCount();
   const goldCnt = list.filter((e) => e.type === 'gold').length;
   const diaCnt = list.filter((e) => e.type === 'diamond').length;
-  const total = list.length;
+  const total = prior + list.length;
   const remain = Math.max(0, maxCap - total);
 
   document.getElementById('todayDateLabel').textContent = getKstPrettyDate();
+  document.getElementById('priorCountVal').textContent = String(prior);
   document.getElementById('sundayModeToggle').checked = Boolean(state.sundayMode);
   document.getElementById('todayTotalCount').textContent = total;
   document.getElementById('todayMaxCount').textContent = maxCap;
@@ -496,10 +523,10 @@ function renderTrackerCard() {
   const remBadge = document.getElementById('remainingBadge');
   if (remain === 0) {
     remBadge.className = 'badge badge-done';
-    remBadge.textContent = '오늘 일일 한도 완료!';
+    remBadge.textContent = prior > 0 ? `오늘 한도 완료! (접속 전 ${prior}회 포함)` : '오늘 일일 한도 완료!';
   } else {
     remBadge.className = 'badge badge-info';
-    remBadge.textContent = `남은 횟수 ${remain}회`;
+    remBadge.textContent = prior > 0 ? `남은 횟수 ${remain}회 (접속 전 ${prior}회 포함)` : `남은 횟수 ${remain}회`;
   }
 
   const diaBadge = document.getElementById('diamondStatusBadge');
@@ -511,20 +538,26 @@ function renderTrackerCard() {
     diaBadge.textContent = 'Lv.230 미만 · 골드 상자만 출현';
   }
 
-  // 세그먼트 슬롯 바 (상자 종류 + 등급 R/E/U/L 표시)
+  // 세그먼트 슬롯 바 (앞쪽은 접속 전 완료 슬롯 '전', 뒤쪽은 오늘 기록된 골드/다이아 등급 슬롯)
   const slotBar = document.getElementById('slotBar');
   slotBar.className = `slot-bar ${state.sundayMode ? 'sunday' : ''}`;
   slotBar.innerHTML = '';
   for (let i = 0; i < maxCap; i += 1) {
     const cell = document.createElement('div');
-    const ev = list[i];
-    if (ev) {
-      const gInfo = getGradeInfo(ev.grade);
-      cell.className = `slot-cell ${ev.type} g-${gInfo.id}`;
-      cell.textContent = gInfo.short;
-      cell.title = `#${i + 1} ${ev.type === 'diamond' ? '다이아(에스페시아)' : '골드(폴로·프리토)'} [${gInfo.label} ×${getEventMultiplier(ev)}] · ${formatKstTime(ev.time)} (${ev.map})`;
+    if (i < prior) {
+      cell.className = 'slot-cell prior';
+      cell.textContent = '전';
+      cell.title = `#${i + 1} 사이트 접속 전 이미 획득한 횟수 (보정)`;
     } else {
-      cell.className = 'slot-cell';
+      const ev = list[i - prior];
+      if (ev) {
+        const gInfo = getGradeInfo(ev.grade);
+        cell.className = `slot-cell ${ev.type} g-${gInfo.id}`;
+        cell.textContent = gInfo.short;
+        cell.title = `#${i + 1} ${ev.type === 'diamond' ? '다이아(에스페시아)' : '골드(폴로·프리토)'} [${gInfo.label}] · ${formatKstTime(ev.time)} (${ev.map})`;
+      } else {
+        cell.className = 'slot-cell';
+      }
     }
     slotBar.appendChild(cell);
   }
@@ -871,9 +904,10 @@ function syncPipWindow() {
   const doc = pipWindow.document;
   const reqExp = getRequiredExpForLevel(ch.level, ch);
   const todayExp = list.reduce((sum, ev) => sum + getEventExp(ev), 0);
+  const totalNow = getTodayTotalCount(ch.ocid);
   doc.getElementById('pipName').textContent = `${ch.name} (Lv.${ch.level})`;
   doc.getElementById('pipSplit').innerHTML = `<span class="gold">골드 ${g}</span> · <span class="dia">다이아 ${d}</span>`;
-  doc.getElementById('pipFrac').textContent = `${list.length} / ${maxCap}`;
+  doc.getElementById('pipFrac').textContent = `${totalNow} / ${maxCap}`;
   doc.getElementById('pipRem').textContent = `+${formatKoreanExp(todayExp)} (+${formatExpPercent(todayExp, reqExp)})`;
 }
 
@@ -1025,6 +1059,24 @@ function init() {
     onDetect: (match) => {
       setMatchBadge(match, true);
       addTreasureEvent(match.type, match.grade || 'rare', 'auto', match.detectedExp || 0);
+
+      // 채팅창에 남은 횟수 또는 현재 분수(예: 5/10)가 함께 인식되면 접속 전 미기록 횟수를 자동 보정
+      const ch = getActiveChar();
+      const maxCap = getMaxDailyCount();
+      let impliedTotal = null;
+      if (typeof match.remainingCount === 'number') {
+        impliedTotal = Math.max(0, maxCap - match.remainingCount);
+      } else if (match.fraction && typeof match.fraction.current === 'number') {
+        impliedTotal = match.fraction.current;
+      }
+      if (impliedTotal !== null) {
+        const loggedCnt = getTodayEvents(ch.ocid).length;
+        const neededPrior = Math.max(0, impliedTotal - loggedCnt);
+        if (neededPrior > getPriorCount(ch.ocid)) {
+          setPriorCount(neededPrior, ch.ocid);
+          showToast(`채팅창 잔여 횟수 감지 → 접속 전 먹은 ${neededPrior}회 자동 보정 (${impliedTotal}/${maxCap})`);
+        }
+      }
     },
   });
 
@@ -1212,6 +1264,14 @@ function init() {
   document.getElementById('resetTodayBtn').addEventListener('click', resetTodayEvents);
   document.getElementById('pipBtn').addEventListener('click', openMiniPip);
   document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
+
+  // 접속 전 먹은 횟수 보정 (- / +)
+  document.getElementById('priorDecBtn').addEventListener('click', () => {
+    setPriorCount(getPriorCount() - 1);
+  });
+  document.getElementById('priorIncBtn').addEventListener('click', () => {
+    setPriorCount(getPriorCount() + 1);
+  });
 
   // 썬데이 15회 토글
   document.getElementById('sundayModeToggle').addEventListener('change', (e) => {

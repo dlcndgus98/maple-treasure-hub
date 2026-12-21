@@ -76,6 +76,36 @@ export function extractExpFromText(text) {
   return best;
 }
 
+export function extractRemainingCountFromText(text) {
+  if (!text) return null;
+  // 예: "남은 횟수: 5회", "남은 보물 발견 횟수 5", "5회 남았습니다"
+  const patterns = [
+    /남은[^\d]{0,12}(\d{1,2})\s*(?:회|번)/,
+    /(\d{1,2})\s*(?:회|번)\s*남/,
+  ];
+  for (const re of patterns) {
+    const m = text.match(re);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isInteger(n) && n >= 0 && n <= 15) return n;
+    }
+  }
+  return null;
+}
+
+export function extractCurrentFractionFromText(text) {
+  if (!text) return null;
+  // 예: "(5/10)" 또는 "5 / 15"
+  const m = text.match(/(\d{1,2})\s*\/\s*(10|15)\b/);
+  if (!m) return null;
+  const cur = Number(m[1]);
+  const cap = Number(m[2]);
+  if (Number.isInteger(cur) && cur >= 0 && cur <= cap) {
+    return { current: cur, max: cap };
+  }
+  return null;
+}
+
 export function parseTreasureText(text, config = DEFAULT_OCR_CONFIG) {
   if (!text) return null;
   const normalized = text.replace(/\s+/g, ' ').trim();
@@ -83,18 +113,36 @@ export function parseTreasureText(text, config = DEFAULT_OCR_CONFIG) {
   const compact = normalized.replace(/\s+/g, '').toLowerCase();
   const detectedGrade = detectGradeFromText(normalized) || 'rare';
   const detectedExp = extractExpFromText(normalized);
+  const remainingCount = extractRemainingCountFromText(normalized);
+  const fraction = extractCurrentFractionFromText(normalized);
 
   for (const kw of config.diamondKeywords) {
     const cleanKw = kw.replace(/\s+/g, '').toLowerCase();
     if (cleanKw && compact.includes(cleanKw)) {
-      return { type: 'diamond', grade: detectedGrade, detectedExp, matchedKeyword: kw, rawText: normalized };
+      return {
+        type: 'diamond',
+        grade: detectedGrade,
+        detectedExp,
+        remainingCount,
+        fraction,
+        matchedKeyword: kw,
+        rawText: normalized,
+      };
     }
   }
 
   for (const kw of config.goldKeywords) {
     const cleanKw = kw.replace(/\s+/g, '').toLowerCase();
     if (cleanKw && compact.includes(cleanKw)) {
-      return { type: 'gold', grade: detectedGrade, detectedExp, matchedKeyword: kw, rawText: normalized };
+      return {
+        type: 'gold',
+        grade: detectedGrade,
+        detectedExp,
+        remainingCount,
+        fraction,
+        matchedKeyword: kw,
+        rawText: normalized,
+      };
     }
   }
 

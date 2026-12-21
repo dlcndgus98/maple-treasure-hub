@@ -95,11 +95,19 @@
               <h1 class="card-title">오늘의 트레져 헌터</h1>
               <p class="card-sub" id="todayDateLabel">2026년 12월 21일 (KST 기준)</p>
             </div>
-            <label class="sunday-toggle" title="썬데이 메이플 이벤트로 일일 최대 15회일 때 켜세요">
-              <input type="checkbox" id="sundayModeToggle" />
-              <span class="toggle-track"></span>
-              <span class="toggle-text">썬데이 15회</span>
-            </label>
+            <div class="header-controls">
+              <div class="prior-stepper" title="사이트를 켜기 전에 이미 먹은 트레져 횟수를 설정하면 남은 횟수를 정확히 맞춰줍니다">
+                <span class="prior-label">접속 전 먹음</span>
+                <button type="button" id="priorDecBtn" class="stepper-btn" aria-label="접속 전 횟수 감소">-</button>
+                <strong id="priorCountVal" class="mono">0</strong>
+                <button type="button" id="priorIncBtn" class="stepper-btn" aria-label="접속 전 횟수 증가">+</button>
+              </div>
+              <label class="sunday-toggle" title="썬데이 메이플 이벤트로 일일 최대 15회일 때 켜세요">
+                <input type="checkbox" id="sundayModeToggle" />
+                <span class="toggle-track"></span>
+                <span class="toggle-text">썬데이 15회</span>
+              </label>
+            </div>
           </div>
 
           <!-- 핵심 카운트 & 세그먼트 바 -->

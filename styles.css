@@ -497,6 +497,55 @@ kbd {
   margin-top: 3px;
 }
 
+/* Header Controls & Prior Count Stepper */
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.prior-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 8px 4px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.prior-stepper strong {
+  min-width: 16px;
+  text-align: center;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.stepper-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.stepper-btn:hover { background: var(--surface-hover); }
+
+.slot-cell.prior {
+  background: #334155;
+  border-color: #64748b;
+  color: #cbd5e1;
+  border-bottom: 3px solid #94a3b8;
+}
+
 /* Sunday Toggle */
 .sunday-toggle {
   display: inline-flex;

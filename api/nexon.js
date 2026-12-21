@@ -11,7 +11,7 @@ async function nexonGet(path, apiKey) {
   return { ok: res.ok, status: res.status, data };
 }
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   const action = req.query.action || 'character';
   const apiKey = process.env.NEXON_API_KEY || req.headers['x-local-nexon-key'] || '';
 
